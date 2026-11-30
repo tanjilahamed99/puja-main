@@ -24,8 +24,8 @@ import Logo from "../Logo";
 
 const NAV_ITEMS = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { href: "/admin/courses", label: "Courses", icon: BookOpen },
   { href: "/admin/free-classes", label: "Free Classes", icon: Radio },
+  { href: "/admin/courses", label: "Courses", icon: BookOpen },
   {
     // Parent — acts as a group, opens submenu
     href: "/admin/specific-puja",

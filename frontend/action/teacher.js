@@ -23,6 +23,8 @@ export const completePujaBooking = (bookingId) => {
 export const startFreeClassSession = (freeClassId) =>
   API.post(`/teacher/free-classes/${freeClassId}/start`);
 
+export const getMyFreeClass = (id) => API.get(`/teacher/free-classes/${id}`);
+
 export const endFreeClassSession = (freeClassId) =>
   API.post(`/teacher/free-classes/${freeClassId}/end`);
 
@@ -40,7 +42,6 @@ export const getMyPujaBookings = (params = {}) =>
 
 export const getMyPujaBooking = (id) =>
   API.get(`/teacher/specific-puja/bookings/${id}`);
-
 
 // ── Specific puja — actions ───────────────────────────
 export const confirmPujaBooking = (id, data = {}) =>

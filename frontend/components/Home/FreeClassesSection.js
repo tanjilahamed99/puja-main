@@ -23,7 +23,7 @@ export default function FreeClassesSection({ classes = [], loading = false }) {
   const handleJoinClick = () => {
     // Guests → register; teachers/admins → their dashboard; students → goTo
     // is a no-op here because JoinPujaButton handles the real join for students.
-    goTo("/student/free-classes", { guestPath: "/register" });
+    goTo("/student/free-classes", { guestPath: "/login" });
   };
 
   return (

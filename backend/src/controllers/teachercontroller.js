@@ -213,6 +213,31 @@ exports.getMyFreeClasses = asyncHandler(async (req, res) => {
   res.json({ freeClasses: enriched });
 });
 
+// @route GET /api/teacher/free-classes/:id
+exports.getMyFreeClass = asyncHandler(async (req, res) => {
+  const freeClass = await FreeClass.findOne({
+    _id: req.params.id,
+    teacher: req.user._id,
+  }).populate("teacher", "name email");
+
+  if (!freeClass) {
+    res.status(404);
+    throw new Error("Free class not found or not assigned to you");
+  }
+
+  const j = evaluateFreeClassJoinability(freeClass);
+
+  res.json({
+    freeClass,
+    joinability: {
+      canJoin: j.canJoin,
+      reason: j.reason || null,
+      opensAt: j.opensAt,
+      closesAt: j.closesAt,
+    },
+  });
+});
+
 // @route POST /api/teacher/free-classes/:id/start
 exports.startFreeClassSession = asyncHandler(async (req, res) => {
   const freeClass = await FreeClass.findOne({
@@ -268,13 +293,22 @@ exports.endFreeClassSession = asyncHandler(async (req, res) => {
     _id: req.params.id,
     teacher: req.user._id,
   });
+
   if (!freeClass) {
     res.status(404);
     throw new Error("Free class not found or not assigned to you");
   }
 
+  if (freeClass.status === "completed") {
+    return res.json({ freeClass }); // idempotent — already done
+  }
+  if (freeClass.status === "cancelled") {
+    res.status(400);
+    throw new Error("Cannot complete a cancelled class");
+  }
+
   freeClass.status = "completed";
-  freeClass.endedAt = new Date();
+  if (!freeClass.endedAt) freeClass.endedAt = new Date();
   await freeClass.save();
 
   res.json({ freeClass });

@@ -3,12 +3,19 @@ import API from "@/config/axios";
 // ---------------- Courses ----------------
 
 export const browseCourses = () => API.get("/student/courses");
+
 export const getMyCourse = (id) => API.get(`/student/courses/${id}`);
+
 export const enrollInCourse = (id, data) =>
   API.post(`/student/courses/${id}/enroll`, data);
+
 export const getCourseLiveKitToken = (id) =>
   API.get(`/student/courses/${id}/livekit-token`);
+
 export const getMyEnrollments = () => API.get("/student/enrollments");
+
+export const getCoursePreview = (id) =>
+  API.get(`/student/courses/${id}/preview`);
 
 // ---------------- Free Classes ----------------
 
@@ -23,6 +30,7 @@ export const donateToFreeClass = (freeClassId, data) =>
 export const getFreeClass = (id) => API.get(`/student/free-classes/${id}`);
 export const getFreeClassLiveKitToken = (id) =>
   API.get(`/student/free-classes/${id}/livekit-token`);
+
 // ---------------- Specific Puja ----------------
 
 export const browsePujaPackages = () =>

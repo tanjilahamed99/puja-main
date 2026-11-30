@@ -18,7 +18,8 @@ const {
   getFreeClass,
   getMyCourse,
   cancelPujaBooking,
-  getMyPujaBookings
+  getMyPujaBookings,
+  getCoursePreview
 } = require("../controllers/Studentcontroller");
 
 const router = express.Router();
@@ -30,6 +31,7 @@ router.get("/courses", browseCourses);
 router.post("/courses/:id/enroll", enrollInCourse);
 router.get("/courses/:id", getMyCourse);
 router.get("/courses/:id/livekit-token", getCourseLiveKitToken);
+router.get("/courses/:id/preview", getCoursePreview); 
 
 router.get("/free-classes", browseFreeClasses);
 router.post("/free-classes/:id/join", joinFreeClass);

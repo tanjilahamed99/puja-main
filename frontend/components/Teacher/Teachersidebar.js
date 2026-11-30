@@ -18,8 +18,8 @@ import Logo from "../Logo";
 
 const NAV_ITEMS = [
   { href: "/teacher", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { href: "/teacher/courses", label: "My Courses", icon: BookOpen },
   { href: "/teacher/free-classes", label: "Free Classes", icon: Radio },
+  { href: "/teacher/courses", label: "My Courses", icon: BookOpen },
   { href: "/teacher/specific-puja", label: "Specific Puja", icon: Flame },
 ];
 
@@ -61,12 +61,12 @@ export default function TeacherSidebar() {
           transition-transform duration-200 ease-out
           ${open ? "translate-x-0" : "-translate-x-full"} lg:translate-x-0`}>
         <div className="flex items-center justify-between px-5 py-6">
-          <div className="flex items-center gap-2.5">
+          <Link href="/" className="flex items-center gap-2.5">
             <Logo />
             <span className="font-display text-lg font-semibold tracking-wide">
               Karmkand Bharti
             </span>
-          </div>
+          </Link>
           <button
             type="button"
             onClick={() => setOpen(false)}

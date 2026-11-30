@@ -15,12 +15,29 @@ const { evaluateCourseJoinability } = require("../utils/courseSession");
 const { zonedTimeToUtc } = require("../utils/timezone");
 
 // @route GET /api/student/courses — browse active courses
+// @route GET /api/student/courses
 exports.browseCourses = asyncHandler(async (req, res) => {
   const courses = await Course.find({ status: "active" })
     .populate("teacher", "name")
     .sort({ createdAt: -1 });
 
-  res.json({ courses });
+  // Which of these courses is this student already enrolled in?
+  const enrollments = await Enrollment.find({
+    student: req.user._id,
+    course: { $in: courses.map((c) => c._id) },
+    status: { $ne: "cancelled" },
+  }).select("course");
+
+  const enrolledCourseIds = new Set(
+    enrollments.map((e) => String(e.course))
+  );
+
+  const enriched = courses.map((c) => ({
+    ...c.toObject(),
+    isEnrolled: enrolledCourseIds.has(String(c._id)),
+  }));
+
+  res.json({ courses: enriched });
 });
 
 // @route GET /api/student/enrollments
@@ -236,27 +253,97 @@ exports.donateToFreeClass = asyncHandler(async (req, res) => {
 });
 
 // @route GET /api/student/free-classes
+// @route GET /api/student/free-classes
 exports.browseFreeClasses = asyncHandler(async (req, res) => {
-  const freeClasses = await FreeClass.find({
+  const now = new Date();
+
+  const enrich = (list) =>
+    list.map((fc) => {
+      const j = evaluateFreeClassJoinability(fc);
+      return {
+        ...fc.toObject(),
+        joinability: {
+          canJoin: j.canJoin,
+          reason: j.reason || null,
+          opensAt: j.opensAt,
+          closesAt: j.closesAt,
+        },
+      };
+    });
+
+  // 1) Upcoming / still-in-window classes (soonest first)
+  const upcoming = await FreeClass.find({
     status: { $in: ["scheduled", "live"] },
+    $expr: {
+      $gte: [
+        {
+          $add: [
+            "$dateTime",
+            { $multiply: [{ $ifNull: ["$durationMinutes", 60] }, 60000] },
+          ],
+        },
+        now,
+      ],
+    },
   })
     .populate("teacher", "name")
     .sort({ dateTime: 1 });
 
-  const enriched = freeClasses.map((fc) => {
-    const j = evaluateFreeClassJoinability(fc);
-    return {
-      ...fc.toObject(),
-      joinability: {
-        canJoin: j.canJoin,
-        reason: j.reason || null,
-        opensAt: j.opensAt,
-        closesAt: j.closesAt,
-      },
-    };
-  });
+  if (upcoming.length > 0) {
+    return res.json({
+      freeClasses: enrich(upcoming),
+      source: "upcoming",
+    });
+  }
 
-  res.json({ freeClasses: enriched });
+  // 2) Fallback — most recent completed classes so the page isn't empty
+  const recentCompleted = await FreeClass.find({ status: "completed" })
+    .populate("teacher", "name")
+    .sort({ dateTime: -1 }) // newest completed first
+    .limit(6); // small, curated list
+
+  res.json({
+    freeClasses: enrich(recentCompleted),
+    source: recentCompleted.length ? "completed" : "none",
+  });
+});
+
+// @route GET /api/student/courses/:id/preview
+// Shows course info + schedule + teacher, no enrollment check.
+exports.getCoursePreview = asyncHandler(async (req, res) => {
+  const course = await Course.findOne({
+    _id: req.params.id,
+    status: "active",
+  })
+    .populate("teacher", "name email")
+    .lean();
+
+  if (!course) {
+    res.status(404);
+    throw new Error("Course not found or not currently available");
+  }
+
+  // If the student is already enrolled, tell the frontend
+  const enrollment = await Enrollment.findOne({
+    student: req.user._id,
+    course: course._id,
+    status: { $ne: "cancelled" },
+  }).lean();
+
+  const j = evaluateCourseJoinability(course);
+
+  res.json({
+    course,
+    enrollment: enrollment || null,
+    isEnrolled: !!enrollment,
+    joinability: {
+      canJoin: j.canJoin,
+      reason: j.reason || null,
+      opensAt: j.opensAt,
+      closesAt: j.closesAt,
+      nextStart: j.nextStart || null,
+    },
+  });
 });
 
 // @route GET /api/student/free-classes/:id

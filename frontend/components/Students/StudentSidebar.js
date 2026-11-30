@@ -20,9 +20,9 @@ import Logo from "../Logo";
 
 const NAV_ITEMS = [
   { href: "/student", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { href: "/student/free-classes", label: "Free Classes", icon: Radio },
   { href: "/student/courses", label: "Browse Courses", icon: BookOpen },
   { href: "/student/my-courses", label: "My Courses", icon: GraduationCap },
-  { href: "/student/free-classes", label: "Free Classes", icon: Radio },
   { href: "/student/specific-puja", label: "Specific Puja", icon: Flame },
   { href: "/student/certificates", label: "Certificates", icon: Award },
 ];
@@ -65,12 +65,12 @@ export default function StudentSidebar() {
           transition-transform duration-200 ease-out
           ${open ? "translate-x-0" : "-translate-x-full"} lg:translate-x-0`}>
         <div className="flex items-center justify-between px-5 py-6">
-          <div className="flex items-center gap-2.5">
+          <Link href="/" className="flex items-center gap-2.5">
             <Logo />
             <span className="font-display text-lg font-semibold tracking-wide">
               Karmkand Bharti
             </span>
-          </div>
+          </Link>
           <button
             type="button"
             onClick={() => setOpen(false)}
