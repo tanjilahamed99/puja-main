@@ -57,3 +57,12 @@ export const getPujaBooking = (bookingId) =>
 // ---------------- Certificates ----------------
 
 export const getMyCertificates = () => API.get("/student/certificates");
+
+
+// payment
+
+export const createFamPayOrder = (amount, metadata = {}) =>
+  API.post("/student/fampay/create", { amount, metadata });
+
+export const verifyFamPayPayment = (order_id, courseId) =>
+  API.post("/student/fampay/verify", { order_id, courseId });

@@ -28,9 +28,7 @@ exports.browseCourses = asyncHandler(async (req, res) => {
     status: { $ne: "cancelled" },
   }).select("course");
 
-  const enrolledCourseIds = new Set(
-    enrollments.map((e) => String(e.course))
-  );
+  const enrolledCourseIds = new Set(enrollments.map((e) => String(e.course)));
 
   const enriched = courses.map((c) => ({
     ...c.toObject(),
@@ -780,4 +778,79 @@ exports.cancelPujaBooking = asyncHandler(async (req, res) => {
   await booking.save();
 
   res.json({ booking });
+});
+
+// payment related endpoints for student
+const axios = require("axios");
+
+exports.createOrder = asyncHandler(async (req, res) => {
+  const { amount, metadata } = req.body;
+  const { courseId } = metadata;
+
+  const course = await Course.findById(courseId);
+  if (!course) return res.status(404).json({ message: "Course not found" });
+
+  try {
+    const famResponse = await axios.get("https://hostinstay.in/api/qr.php", {
+      params: {
+        api_key: process.env.FAMPAY_API_KEY,
+        upi: process.env.FAMPAY_UPI_ID,
+        amount: course.price, // Use DB price, never trust client-side amount
+      },
+    });
+
+    if (famResponse.data.status !== "success") {
+      return res.status(400).json({ message: "FamPay generation failed" });
+    }
+
+    const famData = famResponse.data.data;
+
+    // OPTIONAL: Save to a pending Payment/Order document
+    // await PendingOrder.create({ orderId: famData.order_id, user: req.user._id, courseId });
+
+    res.json(famData);
+  } catch (error) {
+    res.status(500).json({ message: "Payment gateway error" });
+  }
+});
+
+exports.verifyPayment = asyncHandler(async (req, res) => {
+  const { order_id, courseId } = req.body;
+
+  try {
+    // Call FamPay check_status API here...
+    // const famResponse = await axios.get("https://hostinstay.in/api/status.php", { params: { api_key: ..., order_id } })
+
+    // Mocking verification for now
+    const isPaid = true;
+
+    if (isPaid) {
+      // Run your normal enrollment logic
+      const course = await Course.findById(courseId);
+
+      const payment = await Payment.create({
+        user: req.user._id,
+        type: "subscription",
+        course: course._id,
+        amount: course.price,
+        method: "fampay",
+        gatewayRef: order_id,
+        status: "success",
+      });
+
+      const enrollment = await Enrollment.create({
+        student: req.user._id,
+        course: course._id,
+        payment: payment._id,
+        status: "active",
+        startDate: new Date(),
+      });
+
+      return res.json({ success: true, enrollment });
+    } else {
+      return res.status(400).json({ message: "Payment not received yet" });
+    }
+  } catch (err) {
+    res.status(500).json({ message: "Verification failed" });
+  }
 });

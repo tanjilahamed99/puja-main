@@ -19,7 +19,9 @@ const {
   getMyCourse,
   cancelPujaBooking,
   getMyPujaBookings,
-  getCoursePreview
+  getCoursePreview,
+  createOrder,
+  verifyPayment,
 } = require("../controllers/Studentcontroller");
 
 const router = express.Router();
@@ -31,7 +33,7 @@ router.get("/courses", browseCourses);
 router.post("/courses/:id/enroll", enrollInCourse);
 router.get("/courses/:id", getMyCourse);
 router.get("/courses/:id/livekit-token", getCourseLiveKitToken);
-router.get("/courses/:id/preview", getCoursePreview); 
+router.get("/courses/:id/preview", getCoursePreview);
 
 router.get("/free-classes", browseFreeClasses);
 router.post("/free-classes/:id/join", joinFreeClass);
@@ -40,8 +42,8 @@ router.get("/free-classes/:id", getFreeClass);
 router.get("/free-classes/:id/livekit-token", getFreeClassLiveKitToken);
 
 router.get("/specific-puja/packages", browsePujaPackages);
-router.get("/specific-puja/bookings", getMyPujaBookings);        
-router.post("/specific-puja/bookings/:id/cancel", cancelPujaBooking); // ← new 
+router.get("/specific-puja/bookings", getMyPujaBookings);
+router.post("/specific-puja/bookings/:id/cancel", cancelPujaBooking); // ← new
 router.post("/specific-puja/packages/:id/book", bookPujaPackage);
 router.get("/specific-puja/bookings/:id", getMyPujaBooking);
 router.get("/specific-puja/packages/:id/slots", getPujaPackageSlots);
@@ -53,5 +55,9 @@ router.get(
 router.get("/certificates", getMyCertificates);
 
 router.get("/courses/:id/livekit-token", getCourseLiveKitToken);
+
+// payment related endpoints for student
+router.post("/fampay/create", createOrder);
+router.post("/fampay/verify", verifyPayment);
 
 module.exports = router;
