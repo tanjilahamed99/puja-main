@@ -790,6 +790,7 @@ exports.createOrder = asyncHandler(async (req, res) => {
   const course = await Course.findById(courseId);
   if (!course) return res.status(404).json({ message: "Course not found" });
 
+  console.log(amount);
   try {
     const famResponse = await axios.get("https://hostinstay.in/api/qr.php", {
       params: {
@@ -798,6 +799,8 @@ exports.createOrder = asyncHandler(async (req, res) => {
         amount: course.price, // Use DB price, never trust client-side amount
       },
     });
+
+    console.log("FamPay response:", famResponse.data);
 
     if (famResponse.data.status !== "success") {
       return res.status(400).json({ message: "FamPay generation failed" });
@@ -811,6 +814,7 @@ exports.createOrder = asyncHandler(async (req, res) => {
     res.json(famData);
   } catch (error) {
     res.status(500).json({ message: "Payment gateway error" });
+    console.log(error);
   }
 });
 

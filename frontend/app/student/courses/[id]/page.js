@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   Sparkles,
   Play,
+  QrCode,
+  ExternalLink,
 } from "lucide-react";
 import Topbar from "@/components/admin/Topbar";
 import JoinPujaButton from "@/components/JoinPujaButton";
@@ -21,6 +23,8 @@ import {
   getCoursePreview,
   enrollInCourse,
   getCourseLiveKitToken,
+  createFamPayOrder,
+  verifyFamPayPayment,
 } from "@/action/student";
 
 function formatDateTime(v) {
@@ -49,9 +53,14 @@ export default function StudentCourseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [method, setMethod] = useState("phonepe");
+  // Payment State
+  const [method, setMethod] = useState("fampay");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  
+  // FamPay State
+  const [fampayOrder, setFampayOrder] = useState(null);
+  const [verifying, setVerifying] = useState(false);
 
   const load = async () => {
     try {
@@ -60,9 +69,7 @@ export default function StudentCourseDetailPage() {
       const res = await getCoursePreview(id);
       setData(res.data);
     } catch (err) {
-      setError(
-        err?.response?.data?.message || "Could not load this course."
-      );
+      setError(err?.response?.data?.message || "Could not load this course.");
     } finally {
       setLoading(false);
     }
@@ -77,20 +84,61 @@ export default function StudentCourseDetailPage() {
     e.preventDefault();
     setFormError("");
     setSubmitting(true);
+
     try {
-      const { data: res } = await enrollInCourse(id, { method });
-      if (!res.enrollment) {
-        setFormError(res.message || "Enrollment failed.");
-        return;
+      if (method === "fampay") {
+        const { data: res } = await createFamPayOrder(data.course.price, {
+          courseId: data.course._id,
+        });
+
+        if (!res || !res.order_id) {
+          throw new Error("Failed to generate payment QR. Please try again.");
+        }
+
+        setFampayOrder(res);
+
+        if (res.checkout_url && res.open_in_new_tab) {
+          window.open(res.checkout_url, "_blank");
+        }
+      } else {
+        const { data: res } = await enrollInCourse(id, { method });
+        if (!res.enrollment) {
+          setFormError(res.message || "Enrollment failed.");
+          return;
+        }
+        await load();
       }
-      // Reload so the page flips into the enrolled view
-      await load();
     } catch (err) {
       setFormError(
-        err?.response?.data?.message || "Enrollment failed. Please try again."
+        err?.response?.data?.message ||
+          err.message ||
+          "Enrollment failed. Please try again."
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleVerifyFamPay = async () => {
+    if (!fampayOrder?.order_id) return;
+    setFormError("");
+    setVerifying(true);
+
+    try {
+      const { data: res } = await verifyFamPayPayment(fampayOrder.order_id, id);
+      if (res.success || res.enrollment) {
+        setFampayOrder(null);
+        await load(); // Reload page to flip into enrolled state
+      } else {
+        setFormError(res.message || "Payment not found. Please try again.");
+      }
+    } catch (err) {
+      setFormError(
+        err?.response?.data?.message ||
+          "Payment verification failed. Are you sure you paid?"
+      );
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -124,6 +172,7 @@ export default function StudentCourseDetailPage() {
   }
 
   const { course, enrollment, isEnrolled, joinability } = data;
+  const isFamPayPending = fampayOrder !== null;
 
   return (
     <>
@@ -325,35 +374,101 @@ export default function StudentCourseDetailPage() {
               course materials.
             </p>
 
-            <form onSubmit={handleEnroll} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-ink mb-1.5">
-                  Payment method
-                </label>
-                <select
-                  value={method}
-                  onChange={(e) => setMethod(e.target.value)}
-                  className="input"
+            {!isFamPayPending ? (
+              <form onSubmit={handleEnroll} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-ink mb-1.5">
+                    Payment method
+                  </label>
+                  <select
+                    value={method}
+                    onChange={(e) => setMethod(e.target.value)}
+                    className="input"
+                  >
+                    <option value="fampay">UPI (FamPay)</option>
+                    <option value="phonepe">PhonePe</option>
+                    <option value="paypal">PayPal</option>
+                  </select>
+                </div>
+
+                {formError && (
+                  <p className="text-sm text-danger">{formError}</p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full sm:w-auto bg-maroon text-ivory px-6 py-3 rounded-lg text-sm font-semibold disabled:opacity-60 flex items-center justify-center gap-2"
                 >
-                  <option value="phonepe">PhonePe</option>
-                  <option value="paypal">PayPal</option>
-                </select>
+                  {submitting ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" /> Processing…
+                    </>
+                  ) : (
+                    `Enroll — Pay ${formatPrice(course.price)}`
+                  )}
+                </button>
+              </form>
+            ) : (
+              /* ─── FAMPAY QR UI ─── */
+              <div className="bg-ivory border border-border rounded-lg p-4 text-center space-y-4 max-w-sm mx-auto">
+                <div className="flex items-center justify-center gap-2 text-sm font-semibold text-ink">
+                  <QrCode size={18} className="text-maroon" />
+                  Scan to Pay {formatPrice(fampayOrder.amount)}
+                </div>
+                
+                <div className="bg-white p-2 rounded-xl inline-block border border-border shadow-sm">
+                  <img
+                    src={fampayOrder.qr_url}
+                    alt="FamPay QR Code"
+                    className="w-48 h-48 object-contain"
+                  />
+                </div>
+
+                <p className="text-[11px] text-inkSoft">
+                  Order ID: <span className="font-mono">{fampayOrder.order_id}</span><br/>
+                  Expires at: {fampayOrder.expires_at_ist}
+                </p>
+
+                <div className="flex flex-col gap-2">
+                  {fampayOrder.checkout_url && (
+                    <a
+                      href={fampayOrder.checkout_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="w-full flex items-center justify-center gap-1.5 bg-surface border border-maroon text-maroon py-2 rounded-lg text-xs font-semibold hover:bg-maroon/5"
+                    >
+                      <ExternalLink size={14} /> Open UPI App
+                    </a>
+                  )}
+                  
+                  {formError && (
+                    <p className="text-sm text-danger mt-1">{formError}</p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleVerifyFamPay}
+                    disabled={verifying}
+                    className="w-full bg-maroon text-ivory py-2.5 rounded-lg text-sm font-semibold disabled:opacity-60 flex items-center justify-center gap-2 mt-1"
+                  >
+                    {verifying ? (
+                      <><Loader2 size={16} className="animate-spin" /> Verifying...</>
+                    ) : (
+                      "I have paid"
+                    )}
+                  </button>
+                  
+                  <button
+                    type="button"
+                    onClick={() => setFampayOrder(null)}
+                    className="text-xs text-inkSoft hover:text-ink mt-1 underline"
+                  >
+                    Cancel Payment
+                  </button>
+                </div>
               </div>
-
-              {formError && (
-                <p className="text-sm text-danger">{formError}</p>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full sm:w-auto bg-maroon text-ivory px-6 py-3 rounded-lg text-sm font-semibold disabled:opacity-60"
-              >
-                {submitting
-                  ? "Processing…"
-                  : `Enroll — Pay ${formatPrice(course.price)}`}
-              </button>
-            </form>
+            )}
           </div>
         )}
       </main>
