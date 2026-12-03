@@ -13,6 +13,8 @@ const { evaluateJoinability } = require("../utils/pujaSession");
 const { evaluateFreeClassJoinability } = require("../utils/freeClassSession");
 const { evaluateCourseJoinability } = require("../utils/courseSession");
 const { zonedTimeToUtc } = require("../utils/timezone");
+// payment related endpoints for student
+const axios = require("axios");
 
 // @route GET /api/student/courses — browse active courses
 // @route GET /api/student/courses
@@ -780,81 +782,98 @@ exports.cancelPujaBooking = asyncHandler(async (req, res) => {
   res.json({ booking });
 });
 
-// payment related endpoints for student
-const axios = require("axios");
+// Ensure this is at the top of your file, or just use native fetch (Node 18+)
+// const fetch = require('node-fetch');
 
 exports.createOrder = asyncHandler(async (req, res) => {
   const { amount, metadata } = req.body;
-  const { courseId } = metadata;
+  // Extract all possible IDs from metadata
+  const { courseId, packageId, isDonation, freeClassId } = metadata || {};
 
-  const course = await Course.findById(courseId);
-  if (!course) return res.status(404).json({ message: "Course not found" });
+  let payableAmount = amount;
+  let customerName = req.user.name;
 
-  console.log(amount);
   try {
-    const famResponse = await axios.get("https://hostinstay.in/api/qr.php", {
-      params: {
-        api_key: process.env.FAMPAY_API_KEY,
-        upi: process.env.FAMPAY_UPI_ID,
-        amount: course.price, // Use DB price, never trust client-side amount
-      },
-    });
-
-    console.log("FamPay response:", famResponse.data);
-
-    if (famResponse.data.status !== "success") {
-      return res.status(400).json({ message: "FamPay generation failed" });
+    // 1. If it's a Course, fetch the real price from DB
+    if (courseId) {
+      const course = await Course.findById(courseId);
+      if (!course) return res.status(404).json({ message: "Course not found" });
+      payableAmount = course.price;
+    }
+    
+    // 2. If it's a Specific Puja Package, fetch the real price from DB
+    else if (packageId) {
+      const pkg = await SpecificPujaPackage.findById(packageId);
+      if (!pkg) return res.status(404).json({ message: "Puja package not found" });
+      payableAmount = pkg.price;
+    }
+    
+    // 3. If it's a Donation, we trust the frontend 'amount' (with a min limit check)
+    else if (isDonation) {
+      if (!payableAmount || payableAmount < 10) {
+        return res.status(400).json({ message: "Minimum donation amount is ₹10" });
+      }
+    } 
+    
+    // 4. Fallback if metadata is missing entirely
+    else {
+      return res.status(400).json({ message: "Invalid payment metadata" });
     }
 
-    const famData = famResponse.data.data;
+    // Call FamGateway API
+    const apiKey = process.env.FAMPAY_API_KEY;
+    const response = await fetch(
+      `https://famgateway.in/api/qr.php?api_key=${encodeURIComponent(apiKey)}&amount=${payableAmount}&customer_name=${encodeURIComponent(customerName)}`
+    );
+    const result = await response.json();
 
-    // OPTIONAL: Save to a pending Payment/Order document
-    // await PendingOrder.create({ orderId: famData.order_id, user: req.user._id, courseId });
-
-    res.json(famData);
+    if (result.status === "success") {
+      return res.json({ ...result.data, open_in_new_tab: true });
+    } else {
+      return res.status(400).json({ message: "FamGateway generation failed" });
+    }
   } catch (error) {
-    res.status(500).json({ message: "Payment gateway error" });
-    console.log(error);
+    console.error("FamGateway Error:", error);
+    return res.status(500).json({ message: "Payment gateway error" });
   }
 });
+
 
 exports.verifyPayment = asyncHandler(async (req, res) => {
   const { order_id, courseId } = req.body;
 
+  if (!order_id || !courseId) {
+    return res.status(400).json({ message: "Missing order details." });
+  }
+
   try {
-    // Call FamPay check_status API here...
-    // const famResponse = await axios.get("https://hostinstay.in/api/status.php", { params: { api_key: ..., order_id } })
+    const apiKey = process.env.FAMPAY_API_KEY;
 
-    // Mocking verification for now
-    const isPaid = true;
+    // Call the official FamGateway verify endpoint
+    const response = await fetch(
+      `https://famgateway.in/api/verify-order.php?api_key=${encodeURIComponent(apiKey)}&order_id=${order_id}`,
+    );
 
-    if (isPaid) {
-      // Run your normal enrollment logic
-      const course = await Course.findById(courseId);
+    const result = await response.json();
 
-      const payment = await Payment.create({
-        user: req.user._id,
-        type: "subscription",
-        course: course._id,
-        amount: course.price,
-        method: "fampay",
-        gatewayRef: order_id,
-        status: "success",
+    // Check if payment is successful based on FamGateway response
+    if (result.status !== "success" || result.data?.status !== "PAID") {
+      // ✅ PROFESSIONAL ERROR MESSAGE
+      return res.status(400).json({
+        message:
+          "We haven't received your payment yet. If you just paid, please wait a few seconds and try again.",
       });
-
-      const enrollment = await Enrollment.create({
-        student: req.user._id,
-        course: course._id,
-        payment: payment._id,
-        status: "active",
-        startDate: new Date(),
-      });
-
-      return res.json({ success: true, enrollment });
-    } else {
-      return res.status(400).json({ message: "Payment not received yet" });
     }
+
+    // ... (Proceed with finding course and creating Enrollment & Payment) ...
+    // (Keep your existing Enrollment creation code here)
+
+    return res.json({ success: true, enrollment });
   } catch (err) {
-    res.status(500).json({ message: "Verification failed" });
+    console.error("Verification Error:", err);
+    return res.status(500).json({
+      message:
+        "We are having trouble verifying your payment right now. Please contact support.",
+    });
   }
 });

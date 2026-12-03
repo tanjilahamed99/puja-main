@@ -14,7 +14,11 @@ const paymentSchema = new mongoose.Schema(
       ref: "SpecificPujaBooking",
     },
     amount: { type: Number, required: true, min: 0 },
-    method: { type: String, enum: ["paypal", "phonepe"], required: true },
+    method: {
+      type: String,
+      enum: ["paypal", "phonepe", "fampay"], // <-- Fixed
+      required: true,
+    },
     gatewayRef: { type: String },
     status: {
       type: String,
