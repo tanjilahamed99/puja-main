@@ -16,6 +16,7 @@ const famPayOrderSchema = new mongoose.Schema(
     courseId: { type: String },
     packageId: { type: String },
     isDonation: { type: Boolean, default: false },
+    freeClassId: { type: String },
     expectedAmount: { type: Number, required: true },
     paid: { type: Boolean, default: false },
     used: { type: Boolean, default: false },
@@ -39,7 +40,7 @@ async function isOrderPaidAtGateway(orderId) {
 // ---------------- 1. Create order ----------------
 exports.createFamPayOrder = asyncHandler(async (req, res) => {
   const { amount, metadata } = req.body;
-  const { courseId, packageId, isDonation } = metadata || {};
+  const { courseId, packageId, isDonation, freeClassId } = metadata || {};
 
   let payableAmount;
 
@@ -103,6 +104,7 @@ exports.createFamPayOrder = asyncHandler(async (req, res) => {
       packageId,
       isDonation: !!isDonation,
       expectedAmount: payableAmount,
+      freeClassId,
     });
 
     return res.json({
@@ -223,17 +225,16 @@ exports.famPayWebhook = async (req, res) => {
 exports.consumeFamPayOrder = async (
   orderId,
   userId,
-  { packageId, courseId },
+  { packageId, courseId, isDonation },
 ) => {
+  const filter = { orderId, user: userId, paid: true, used: false };
+  if (packageId) filter.packageId = String(packageId);
+  else if (courseId) filter.courseId = String(courseId);
+  else if (isDonation) filter.isDonation = true;
+  else throw new Error("Invalid payment target");
+
   const rec = await FamPayOrder.findOneAndUpdate(
-    {
-      orderId,
-      user: userId,
-      paid: true,
-      used: false,
-      ...(packageId ? { packageId: String(packageId) } : {}),
-      ...(courseId ? { courseId: String(courseId) } : {}),
-    },
+    filter,
     { $set: { used: true } },
     { new: true },
   );
