@@ -191,10 +191,16 @@ exports.famPayWebhook = async (req, res) => {
 
     console.log("FamPay webhook payload:", payload); // check field names once
     const orderId = payload.order_id || payload.data?.order_id;
-    if (!orderId) return res.status(400).send("No order_id");
+    if (!orderId) {
+      console.log("FamPay webhook: no order_id (test ping?)");
+      return res.status(200).send("OK");
+    }
 
     const record = await FamPayOrder.findOne({ orderId });
-    if (!record) return res.status(404).send("Unknown order");
+    if (!record) {
+      console.log("FamPay webhook: unknown/test order", orderId);
+      return res.status(200).send("OK (unknown order ignored)");
+    }
     if (record.paid) return res.status(200).send("OK");
 
     // Never trust the webhook body alone: confirm with the gateway
