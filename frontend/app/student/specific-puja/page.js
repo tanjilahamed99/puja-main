@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Topbar from "@/components/admin/Topbar";
 import PageHeader from "@/components/admin/PageHeader";
@@ -9,7 +9,6 @@ import {
   bookPujaPackage,
   getMyPujaBookings,
   getPujaPackageSlots,
-  cancelPujaBooking,
   createPaytmOrder,
   createFamPayOrder,
   verifyFamPayPayment,
@@ -20,19 +19,13 @@ import {
   ExternalLink,
   CheckCircle2,
   Info,
+  Smartphone,
 } from "lucide-react";
 
 // --- Helpers ---
 function formatPrice(price) {
   if (price === undefined || price === null) return "—";
   return `₹${Number(price).toLocaleString("en-IN")}`;
-}
-function formatDuration(minutes) {
-  if (!minutes) return "—";
-  if (minutes < 60) return `${minutes} min`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h}h ${m}m` : `${h}h`;
 }
 function groupSlotsByDay(slots) {
   const map = new Map();
@@ -58,18 +51,19 @@ export default function SpecificPujaPage() {
   const [loadError, setLoadError] = useState("");
 
   const [openForm, setOpenForm] = useState(null);
-  const [method, setMethod] = useState("fampay"); // Default to FamPay (QR) or 'paytm'
+  const [method, setMethod] = useState("fampay");
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
 
-  // FamPay specific states
+  // FamPay states
   const [fampayOrder, setFampayOrder] = useState(null);
   const [pendingPayload, setPendingPayload] = useState(null);
   const [verifying, setVerifying] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const bookingInFlight = useRef(false); // stops double booking (poll + button)
 
-  // Slots state
+  // Slots states
   const [slots, setSlots] = useState({});
   const [slotsLoading, setSlotsLoading] = useState({});
   const [slotsError, setSlotsError] = useState({});
@@ -103,9 +97,64 @@ export default function SpecificPujaPage() {
     load();
   }, []);
 
-  // --- SMART POLLING FOR FAMPAY ---
+  // --- Verify + book (auto = silent when payment not received yet) ---
+  const handleVerifyFamPay = async (isAuto = false) => {
+    if (!fampayOrder?.order_id || !pendingPayload) return;
+    if (bookingInFlight.current) return;
+    bookingInFlight.current = true;
+    if (!isAuto) {
+      setFormError("");
+      setVerifying(true);
+    }
+
+    try {
+      let verifyRes;
+      try {
+        ({ data: verifyRes } = await verifyFamPayPayment(fampayOrder.order_id));
+      } catch (err) {
+        if (!isAuto)
+          setFormError(
+            err?.response?.data?.message ||
+              "We haven't received your payment yet.",
+          );
+        return;
+      }
+      if (!verifyRes?.success) {
+        if (!isAuto)
+          setFormError(
+            verifyRes?.message || "We haven't received your payment yet.",
+          );
+        return;
+      }
+
+      const { pkg, payload } = pendingPayload;
+      const { data: bookRes } = await bookPujaPackage(pkg._id, {
+        ...payload,
+        gatewayRef: fampayOrder.order_id,
+      });
+      if (!bookRes.booking) {
+        setFormError(
+          "Payment received, but booking failed. Please contact support with order " +
+            fampayOrder.order_id,
+        );
+        return;
+      }
+      await handleBookingSuccess(pkg);
+    } catch (err) {
+      setFormError(
+        err?.response?.data?.message ||
+          "Payment received, but booking failed. Please contact support.",
+      );
+    } finally {
+      bookingInFlight.current = false;
+      setVerifying(false);
+    }
+  };
+
+  // --- Polling (only while a QR order is open) ---
   useEffect(() => {
-    if (!fampayOrder?.order_id) return;
+    if (!fampayOrder?.order_id || !pendingPayload) return;
+
     const pollTimer = setInterval(async () => {
       try {
         const res = await fetch(
@@ -114,18 +163,32 @@ export default function SpecificPujaPage() {
         const data = await res.json();
         if (data.status === "success") {
           clearInterval(pollTimer);
-          await handleVerifyFamPay(true); // Auto triggered
+          await handleVerifyFamPay(true);
         } else if (data.status === "expired") {
           clearInterval(pollTimer);
-          setFormError("This QR code has expired. Please try again.");
+          setFormError("This payment has expired. Please try again.");
           setFampayOrder(null);
+          setPendingPayload(null);
         }
       } catch (err) {
         console.error("Polling error", err);
       }
     }, 3000);
+
     return () => clearInterval(pollTimer);
-  }, [fampayOrder]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fampayOrder, pendingPayload]);
+
+  // --- When user returns from the UPI app, check immediately ---
+  useEffect(() => {
+    if (!fampayOrder?.order_id) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") handleVerifyFamPay(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fampayOrder, pendingPayload]);
 
   const fetchSlots = async (pkgId) => {
     setSlotsLoading((s) => ({ ...s, [pkgId]: true }));
@@ -147,6 +210,7 @@ export default function SpecificPujaPage() {
     setMethod("fampay");
     setFampayOrder(null);
     setPendingPayload(null);
+    setSubmitting(false);
     const next = openForm === pkg._id ? null : pkg._id;
     setOpenForm(next);
     if (next) await fetchSlots(pkg._id);
@@ -176,7 +240,6 @@ export default function SpecificPujaPage() {
 
     try {
       if (method === "paytm") {
-        // --- PAYTM REDIRECT FLOW ---
         const { data } = await createPaytmOrder(pkg.price, {
           packageId: pkg._id,
         });
@@ -189,7 +252,6 @@ export default function SpecificPujaPage() {
         );
         window.location.href = data.paymentUrl;
       } else if (method === "fampay") {
-        // --- FAMPAY QR FLOW ---
         const { data } = await createFamPayOrder(pkg.price, {
           packageId: pkg._id,
         });
@@ -197,13 +259,12 @@ export default function SpecificPujaPage() {
 
         setPendingPayload({ pkg, payload });
         setFampayOrder(data);
-        if (data.checkout_url && data.open_in_new_tab)
-          window.open(data.checkout_url, "_blank");
+        setSubmitting(false); // IMPORTANT: no auto window.open anymore
       } else {
-        // Direct fallback (if any)
         const { data } = await bookPujaPackage(pkg._id, payload);
         if (!data.booking) throw new Error(data.message || "Booking failed.");
-        handleBookingSuccess(pkg);
+        await handleBookingSuccess(pkg);
+        setSubmitting(false);
       }
     } catch (err) {
       setFormError(
@@ -213,42 +274,13 @@ export default function SpecificPujaPage() {
     }
   };
 
-  const handleVerifyFamPay = async (isAuto = false) => {
-    if (!fampayOrder?.order_id || !pendingPayload) return;
-    if (!isAuto) setFormError("");
-    setVerifying(true);
-
-    try {
-      const { data: verifyRes } = await verifyFamPayPayment(
-        fampayOrder.order_id,
-      );
-      if (!verifyRes.success)
-        return setFormError(
-          verifyRes.message || "We haven't received your payment yet.",
-        );
-
-      const { pkg, payload } = pendingPayload;
-      const { data: bookRes } = await bookPujaPackage(pkg._id, {
-        ...payload,
-        gatewayRef: fampayOrder.order_id,
-      });
-      if (!bookRes.booking)
-        return setFormError("Payment received, but booking failed.");
-
-      handleBookingSuccess(pkg);
-    } catch (err) {
-      setFormError(err?.response?.data?.message || "Verification failed.");
-    } finally {
-      setVerifying(false);
-    }
-  };
-
   const handleBookingSuccess = async (pkg) => {
     await loadBookings();
     setShowSuccessModal(true);
     setOpenForm(null);
     setFampayOrder(null);
     setPendingPayload(null);
+    setSubmitting(false);
     setSelectedSlot((s) => ({ ...s, [pkg._id]: null }));
     setCustomMode((c) => ({ ...c, [pkg._id]: false }));
   };
@@ -443,7 +475,7 @@ export default function SpecificPujaPage() {
                                 onChange={(e) => setMethod(e.target.value)}
                                 className="input">
                                 <option value="fampay">
-                                  FamPay (Scan QR Code)
+                                  UPI (Pay with any UPI app / QR)
                                 </option>
                                 <option value="paytm">Paytm (Redirect)</option>
                               </select>
@@ -467,33 +499,51 @@ export default function SpecificPujaPage() {
                         ) : (
                           <div className="bg-ivory border border-border rounded-lg p-4 text-center space-y-4">
                             <p className="flex items-center justify-center gap-2 font-semibold">
-                              <QrCode size={18} /> Scan to Pay{" "}
+                              <QrCode size={18} /> Pay{" "}
                               {formatPrice(fampayOrder.amount)}
                             </p>
-                            <div className="bg-white p-2 rounded-xl inline-block border shadow-sm">
+
+                            {/* Mobile: open UPI app directly */}
+                            {fampayOrder.upi_intent && (
+                              <a
+                                href={fampayOrder.upi_intent}
+                                className="md:hidden w-full flex justify-center items-center gap-2 bg-maroon text-ivory py-3 rounded-lg text-sm font-semibold">
+                                <Smartphone size={16} /> Pay with UPI App
+                              </a>
+                            )}
+
+                            {/* Desktop: scan QR (hidden on phones, can't scan own screen) */}
+                            <div className="hidden md:inline-block bg-white p-2 rounded-xl border shadow-sm">
                               <img
                                 src={fampayOrder.qr_url}
-                                alt="QR"
+                                alt="UPI QR code"
                                 className="w-48 h-48 object-contain"
                               />
                             </div>
+                            <p className="hidden md:block text-xs text-inkSoft">
+                              Scan with any UPI app
+                            </p>
+
                             <div className="flex items-center justify-center gap-1 text-xs text-inkSoft">
                               <Loader2 size={14} className="animate-spin" />{" "}
                               Waiting for payment...
                             </div>
+
                             {formError && (
                               <div className="bg-red-50 text-red-700 p-2 rounded-lg text-xs flex items-start gap-2 text-left">
                                 <Info size={16} />
                                 <p>{formError}</p>
                               </div>
                             )}
+
                             <div className="flex flex-col gap-2">
                               {fampayOrder.checkout_url && (
                                 <a
                                   href={fampayOrder.checkout_url}
                                   target="_blank"
+                                  rel="noreferrer"
                                   className="w-full flex justify-center items-center gap-1 bg-surface border border-maroon text-maroon py-2 rounded-lg text-xs font-semibold">
-                                  <ExternalLink size={14} /> Open UPI App
+                                  <ExternalLink size={14} /> Open payment page
                                 </a>
                               )}
                               <button
@@ -503,7 +553,12 @@ export default function SpecificPujaPage() {
                                 {verifying ? "Verifying..." : "I have paid"}
                               </button>
                               <button
-                                onClick={() => setFampayOrder(null)}
+                                onClick={() => {
+                                  setFampayOrder(null);
+                                  setPendingPayload(null);
+                                  setSubmitting(false);
+                                  setFormError("");
+                                }}
                                 className="text-xs text-inkSoft underline">
                                 Cancel Payment
                               </button>

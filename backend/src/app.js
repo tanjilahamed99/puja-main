@@ -1,6 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const morgan = require("morgan");
+const { famPayWebhook } = require("./controllers/famPayController");
 const { notFound, errorHandler } = require("./middleware/errorHandler");
 
 const authRoutes = require("./routes/authRoutes");
@@ -19,10 +20,13 @@ const admin = require("./routes/adminRoutes");
 const app = express();
 app.use(
   cors({
-    origin: [process.env.FRONTEND_URL, 'https://karmkandbharti.sewamahe.in'],
+    origin: [process.env.FRONTEND_URL, "https://karmkandbharti.sewamahe.in"],
     credentials: true,
   }),
 );
+
+app.post("/api/webhooks/fampay", express.raw({ type: "*/*" }), famPayWebhook);
+
 app.use(express.json());
 
 if (process.env.NODE_ENV !== "test") {

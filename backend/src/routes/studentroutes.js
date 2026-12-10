@@ -22,9 +22,11 @@ const {
   getCoursePreview,
   createOrder,
   verifyPayment,
+} = require("../controllers/Studentcontroller");
+const {
   createFamPayOrder,
   verifyFamPayPayment,
-} = require("../controllers/Studentcontroller");
+} = require("../controllers/famPayController");
 
 const router = express.Router();
 
@@ -67,7 +69,7 @@ router.get("/courses/:id/livekit-token", getCourseLiveKitToken);
 // payment related endpoints for student
 router.post("/paytm/create", createOrder);
 
-router.post("/famgateway/create", createFamPayOrder);     // 👈 ADD THIS
-router.post("/famgateway/verify", verifyFamPayPayment);  
+router.post("/famgateway/create", createFamPayOrder); // 👈 ADD THIS
+router.post("/famgateway/verify", verifyFamPayPayment);
 
 module.exports = router;
