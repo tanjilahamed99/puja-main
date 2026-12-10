@@ -22,9 +22,17 @@ const {
   getCoursePreview,
   createOrder,
   verifyPayment,
+  createFamPayOrder,
+  verifyFamPayPayment,
 } = require("../controllers/Studentcontroller");
 
 const router = express.Router();
+
+router.post(
+  "/paytm-callback",
+  express.urlencoded({ extended: true }),
+  verifyPayment,
+);
 
 router.use(protect, authorize("student"));
 
@@ -57,7 +65,9 @@ router.get("/certificates", getMyCertificates);
 router.get("/courses/:id/livekit-token", getCourseLiveKitToken);
 
 // payment related endpoints for student
-router.post("/fampay/create", createOrder);
-router.post("/fampay/verify", verifyPayment);
+router.post("/paytm/create", createOrder);
+
+router.post("/famgateway/create", createFamPayOrder);     // 👈 ADD THIS
+router.post("/famgateway/verify", verifyFamPayPayment);  
 
 module.exports = router;

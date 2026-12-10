@@ -13,8 +13,7 @@ const { evaluateJoinability } = require("../utils/pujaSession");
 const { evaluateFreeClassJoinability } = require("../utils/freeClassSession");
 const { evaluateCourseJoinability } = require("../utils/courseSession");
 const { zonedTimeToUtc } = require("../utils/timezone");
-// payment related endpoints for student
-const axios = require("axios");
+const { randomUUID } = require("crypto");
 
 // @route GET /api/student/courses — browse active courses
 // @route GET /api/student/courses
@@ -782,48 +781,124 @@ exports.cancelPujaBooking = asyncHandler(async (req, res) => {
   res.json({ booking });
 });
 
-// Ensure this is at the top of your file, or just use native fetch (Node 18+)
-// const fetch = require('node-fetch');
-
+// ✅ FIXED createOrder
 exports.createOrder = asyncHandler(async (req, res) => {
   const { amount, metadata } = req.body;
-  // Extract all possible IDs from metadata
-  const { courseId, packageId, isDonation, freeClassId } = metadata || {};
+  const { courseId, packageId, isDonation } = metadata || {};
 
   let payableAmount = amount;
-  let customerName = req.user.name;
+
+  if (courseId) {
+    const course = await Course.findById(courseId);
+    if (!course) return res.status(404).json({ message: "Course not found" });
+    payableAmount = course.price;
+  } else if (packageId) {
+    const pkg = await SpecificPujaPackage.findById(packageId);
+    if (!pkg)
+      return res.status(404).json({ message: "Puja package not found" });
+    payableAmount = pkg.price;
+  } else if (isDonation && amount < 10) {
+    return res.status(400).json({ message: "Minimum donation is ₹10" });
+  }
 
   try {
-    // 1. If it's a Course, fetch the real price from DB
-    if (courseId) {
-      const course = await Course.findById(courseId);
-      if (!course) return res.status(404).json({ message: "Course not found" });
-      payableAmount = course.price;
-    }
-    
-    // 2. If it's a Specific Puja Package, fetch the real price from DB
-    else if (packageId) {
-      const pkg = await SpecificPujaPackage.findById(packageId);
-      if (!pkg) return res.status(404).json({ message: "Puja package not found" });
-      payableAmount = pkg.price;
-    }
-    
-    // 3. If it's a Donation, we trust the frontend 'amount' (with a min limit check)
-    else if (isDonation) {
-      if (!payableAmount || payableAmount < 10) {
-        return res.status(400).json({ message: "Minimum donation amount is ₹10" });
-      }
-    } 
-    
-    // 4. Fallback if metadata is missing entirely
-    else {
-      return res.status(400).json({ message: "Invalid payment metadata" });
+    // ✅ DYNAMIC IMPORT: Correctly placed inside the function
+    const { UPIPay } = await import("upipay");
+
+    const paytmClient = new UPIPay({
+      provider: "paytm",
+      environment: "production",
+      credentials: {
+        merchantId: process.env.PAYTM_MERCHANT_ID,
+        merchantKey: process.env.PAYTM_MERCHANT_KEY,
+      },
+    });
+
+    const orderId = `ORD_${randomUUID()}`;
+
+    const payment = await paytmClient.createPayment({
+      amount: payableAmount * 100,
+      orderId: orderId,
+      customerPhone: req.user.phone || "9999999999",
+      callbackUrl: `${process.env.APP_BASE_URL}/api/student/paytm-callback`,
+      redirectUrl: `${process.env.FRONTEND_URL}/student/payment-success`,
+      idempotencyKey: randomUUID(),
+    });
+
+    return res.json({ paymentUrl: payment.paymentUrl, order_id: orderId });
+  } catch (error) {
+    console.error("Paytm Error:", error);
+    return res.status(500).json({ message: "Payment gateway error" });
+  }
+});
+
+// ✅ FIXED verifyPayment
+exports.verifyPayment = async (req, res) => {
+  try {
+    // ✅ DYNAMIC IMPORT: Correctly placed inside the function
+    const { UPIPay } = await import("upipay");
+
+    const paytmClient = new UPIPay({
+      provider: "paytm",
+      environment: "production",
+      credentials: {
+        merchantId: process.env.PAYTM_MERCHANT_ID,
+        merchantKey: process.env.PAYTM_MERCHANT_KEY,
+      },
+    });
+
+    const rawBody = new URLSearchParams(req.body).toString();
+    const event = paytmClient.verifyWebhook(
+      rawBody,
+      req.body.CHECKSUMHASH ?? "",
+    );
+
+    if (!event.verified) {
+      return res.redirect(`${process.env.FRONTEND_URL}/student/payment-failed`);
     }
 
-    // Call FamGateway API
+    const status = await paytmClient.checkStatus(event.orderId, {
+      expectedAmount: event.amount,
+    });
+
+    if (status.status === "SUCCESS") {
+      return res.redirect(
+        `${process.env.FRONTEND_URL}/student/payment-success`,
+      );
+    }
+
+    return res.redirect(`${process.env.FRONTEND_URL}/student/payment-failed`);
+  } catch (err) {
+    console.error("Callback Error:", err);
+    return res.redirect(`${process.env.FRONTEND_URL}/student/payment-failed`);
+  }
+};
+
+// fam gateway integration
+exports.createFamPayOrder = asyncHandler(async (req, res) => {
+  const { amount, metadata } = req.body;
+  const { courseId, packageId, isDonation } = metadata || {};
+
+  let payableAmount = amount;
+
+  if (courseId) {
+    const course = await Course.findById(courseId);
+    if (!course) return res.status(404).json({ message: "Course not found" });
+    payableAmount = course.price;
+  } else if (packageId) {
+    const pkg = await SpecificPujaPackage.findById(packageId);
+    if (!pkg)
+      return res.status(404).json({ message: "Puja package not found" });
+    payableAmount = pkg.price;
+  } else if (isDonation && amount < 10) {
+    return res.status(400).json({ message: "Minimum donation is ₹10" });
+  }
+
+  try {
     const apiKey = process.env.FAMPAY_API_KEY;
+    // Call FamGateway API
     const response = await fetch(
-      `https://famgateway.in/api/qr.php?api_key=${encodeURIComponent(apiKey)}&amount=${payableAmount}&customer_name=${encodeURIComponent(customerName)}`
+      `https://famgateway.in/api/qr.php?api_key=${encodeURIComponent(apiKey)}&amount=${payableAmount}&customer_name=${encodeURIComponent(req.user.name)}`,
     );
     const result = await response.json();
 
@@ -834,46 +909,38 @@ exports.createOrder = asyncHandler(async (req, res) => {
     }
   } catch (error) {
     console.error("FamGateway Error:", error);
-    return res.status(500).json({ message: "Payment gateway error" });
+    return res
+      .status(500)
+      .json({ message: "Payment gateway connection error" });
   }
 });
 
+exports.verifyFamPayPayment = asyncHandler(async (req, res) => {
+  const { order_id, courseId, packageId } = req.body;
 
-exports.verifyPayment = asyncHandler(async (req, res) => {
-  const { order_id, courseId } = req.body;
-
-  if (!order_id || !courseId) {
-    return res.status(400).json({ message: "Missing order details." });
+  if (!order_id) {
+    return res.status(400).json({ message: "Missing order_id" });
   }
 
   try {
-    const apiKey = process.env.FAMPAY_API_KEY;
-
-    // Call the official FamGateway verify endpoint
+    // Call FamGateway Status API
     const response = await fetch(
-      `https://famgateway.in/api/verify-order.php?api_key=${encodeURIComponent(apiKey)}&order_id=${order_id}`,
+      `https://famgateway.in/api/verify-order.php?api_key=${process.env.FAMPAY_API_KEY}&order_id=${order_id}`,
     );
-
     const result = await response.json();
 
-    // Check if payment is successful based on FamGateway response
+    // If payment is not successful yet
     if (result.status !== "success" || result.data?.status !== "PAID") {
-      // ✅ PROFESSIONAL ERROR MESSAGE
       return res.status(400).json({
         message:
           "We haven't received your payment yet. If you just paid, please wait a few seconds and try again.",
       });
     }
 
-    // ... (Proceed with finding course and creating Enrollment & Payment) ...
-    // (Keep your existing Enrollment creation code here)
-
-    return res.json({ success: true, enrollment });
+    // Payment is successful. Return success so the frontend can create the booking.
+    return res.json({ success: true });
   } catch (err) {
     console.error("Verification Error:", err);
-    return res.status(500).json({
-      message:
-        "We are having trouble verifying your payment right now. Please contact support.",
-    });
+    return res.status(500).json({ message: "Verification failed" });
   }
 });

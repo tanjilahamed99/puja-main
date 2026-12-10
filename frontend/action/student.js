@@ -58,11 +58,11 @@ export const getPujaBooking = (bookingId) =>
 
 export const getMyCertificates = () => API.get("/student/certificates");
 
-
-// payment
+export const createPaytmOrder = (amount, metadata = {}) =>
+  API.post("/student/paytm/create", { amount, metadata });
 
 export const createFamPayOrder = (amount, metadata = {}) =>
-  API.post("/student/fampay/create", { amount, metadata });
+  API.post("/student/famgateway/create", { amount, metadata });
 
-export const verifyFamPayPayment = (order_id, courseId) =>
-  API.post("/student/fampay/verify", { order_id, courseId });
+export const verifyFamPayPayment = (order_id) =>
+  API.post("/student/famgateway/verify", { order_id });
