@@ -152,30 +152,27 @@ export default function SpecificPujaPage() {
   };
 
   // --- Polling (only while a QR order is open) ---
+  // --- Polling: ask OUR backend (webhook sets paid=true there) ---
   useEffect(() => {
     if (!fampayOrder?.order_id || !pendingPayload) return;
 
-    const pollTimer = setInterval(async () => {
-      try {
-        const res = await fetch(
-          `https://famgateway.in/api/checkout-status.php?order_id=${fampayOrder.order_id}`,
-        );
-        const data = await res.json();
-        if (data.status === "success") {
-          clearInterval(pollTimer);
-          await handleVerifyFamPay(true);
-        } else if (data.status === "expired") {
-          clearInterval(pollTimer);
-          setFormError("This payment has expired. Please try again.");
-          setFampayOrder(null);
-          setPendingPayload(null);
-        }
-      } catch (err) {
-        console.error("Polling error", err);
-      }
+    const pollTimer = setInterval(() => {
+      handleVerifyFamPay(true); // silent: verify, then book if paid
     }, 3000);
 
-    return () => clearInterval(pollTimer);
+    // stop polling after 10 minutes
+    const stopTimer = setTimeout(
+      () => {
+        clearInterval(pollTimer);
+        setFormError("Payment timed out. If you paid, tap 'I have paid'.");
+      },
+      10 * 60 * 1000,
+    );
+
+    return () => {
+      clearInterval(pollTimer);
+      clearTimeout(stopTimer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fampayOrder, pendingPayload]);
 
