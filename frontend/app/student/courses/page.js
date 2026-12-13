@@ -103,7 +103,7 @@ export default function BrowseCoursesPage() {
     }
   };
 
-  // Verify payment on our backend, then enroll. isAuto = silent polling.
+  // Ask our backend whether the payment arrived. isAuto = silent polling.
   const handleVerifyFamPay = async (course, isAuto = false) => {
     if (!fampayOrder?.order_id || !course) return;
     if (inFlight.current) return;
@@ -133,18 +133,8 @@ export default function BrowseCoursesPage() {
         return;
       }
 
-      // Payment confirmed: actually enroll the student
-      const { data: enrollRes } = await enrollInCourse(course._id, {
-        method: "fampay",
-        gatewayRef: fampayOrder.order_id,
-      });
-      if (!enrollRes?.enrollment) {
-        setFormError(
-          "Payment received, but enrollment failed. Please contact support with order " +
-            fampayOrder.order_id,
-        );
-        return;
-      }
+      // Payment confirmed. The server has already created the payment and
+      // the enrollment (so it works even if this page had been closed).
       handleSuccess(course);
     } catch (err) {
       setFormError(
@@ -342,6 +332,8 @@ export default function BrowseCoursesPage() {
                             )}
 
                             {/* Desktop: scan the QR */}
+                            {fampayOrder.qr_url && (
+                            <>
                             <div className="hidden md:inline-block bg-white p-2 rounded-xl border border-border shadow-sm">
                               <img
                                 src={fampayOrder.qr_url}
@@ -352,6 +344,14 @@ export default function BrowseCoursesPage() {
                             <p className="hidden md:block text-xs text-inkSoft">
                               Scan with any UPI app
                             </p>
+                            </>
+                            )}
+                            {!fampayOrder.upi_intent && !fampayOrder.qr_url && fampayOrder.checkout_url && (
+                              <a href={fampayOrder.checkout_url} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-maroon text-ivory py-3 rounded-lg text-sm font-semibold">
+                                Pay on the secure payment page
+                              </a>
+                            )}
+                            <p className="text-[11px] text-inkSoft">Pay exactly ₹{Number(fampayOrder.amount).toFixed(2)}. The few extra paise identify your payment.</p>
 
                             <div className="flex items-center justify-center gap-1 text-xs text-inkSoft">
                               <Loader2 size={14} className="animate-spin" />{" "}

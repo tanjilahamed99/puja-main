@@ -1,7 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const morgan = require("morgan");
-const { famPayWebhook } = require("./controllers/famPayController");
+const { famPayWebhook, upiGatewayWebhook } = require("./controllers/famPayController");
 const { notFound, errorHandler } = require("./middleware/errorHandler");
 
 const authRoutes = require("./routes/authRoutes");
@@ -26,6 +26,7 @@ app.use(
 );
 
 app.post("/api/webhooks/fampay", express.raw({ type: "*/*" }), famPayWebhook);
+app.post("/api/webhooks/upigateway", express.raw({ type: "*/*" }), upiGatewayWebhook);
 
 app.use(express.json());
 

@@ -68,13 +68,8 @@ export default function FreeClassDonatePage() {
         return;
       }
 
-      // Record the donation (backend takes the paid amount from the order)
-      await donateToFreeClass(params.id, {
-        amount: Number(amount),
-        method: "fampay",
-        gatewayRef: fampayOrder.order_id,
-      });
-
+      // Payment confirmed. The server has already recorded the donation.
+      if (verifyRes.amount) setAmount(String(verifyRes.amount));
       setShowSuccessModal(true);
       setFampayOrder(null);
     } catch (err) {
@@ -299,6 +294,8 @@ export default function FreeClassDonatePage() {
               )}
 
               {/* Desktop: scan the QR */}
+              {fampayOrder.qr_url && (
+              <>
               <div className="hidden md:inline-block bg-white p-2 rounded-xl border border-border shadow-sm">
                 <img
                   src={fampayOrder.qr_url}
@@ -309,6 +306,14 @@ export default function FreeClassDonatePage() {
               <p className="hidden md:block text-xs text-inkSoft">
                 Scan with any UPI app
               </p>
+              </>
+              )}
+              {!fampayOrder.upi_intent && !fampayOrder.qr_url && fampayOrder.checkout_url && (
+                <a href={fampayOrder.checkout_url} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-maroon text-ivory py-3 rounded-lg text-sm font-semibold">
+                  Pay on the secure payment page
+                </a>
+              )}
+              <p className="text-[11px] text-inkSoft">Pay exactly ₹{Number(fampayOrder.amount).toFixed(2)}. The few extra paise identify your payment.</p>
 
               <div className="flex items-center justify-center gap-1 text-xs text-inkSoft">
                 <Loader2 size={14} className="animate-spin" /> Waiting for

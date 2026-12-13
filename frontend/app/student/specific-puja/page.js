@@ -128,16 +128,22 @@ export default function SpecificPujaPage() {
       }
 
       const { pkg, payload } = pendingPayload;
-      const { data: bookRes } = await bookPujaPackage(pkg._id, {
-        ...payload,
-        gatewayRef: fampayOrder.order_id,
-      });
-      if (!bookRes.booking) {
-        setFormError(
-          "Payment received, but booking failed. Please contact support with order " +
-            fampayOrder.order_id,
-        );
-        return;
+
+      // Normally the server already created the booking from the details
+      // saved with the order. Only an older order without them needs this.
+      if (verifyRes.needsBooking) {
+        const { data: bookRes } = await bookPujaPackage(pkg._id, {
+          ...payload,
+          method: "fampay",
+          gatewayRef: fampayOrder.order_id,
+        });
+        if (!bookRes.booking) {
+          setFormError(
+            "Payment received, but booking failed. Please contact support with order " +
+              fampayOrder.order_id,
+          );
+          return;
+        }
       }
       await handleBookingSuccess(pkg);
     } catch (err) {
@@ -249,8 +255,14 @@ export default function SpecificPujaPage() {
         );
         window.location.href = data.paymentUrl;
       } else if (method === "fampay") {
+        // The date and participant details travel with the order, so the
+        // booking can be created on the server as soon as the money arrives.
         const { data } = await createFamPayOrder(pkg.price, {
           packageId: pkg._id,
+          booking: {
+            participantInfo,
+            preferredDateTime: payload.preferredDateTime,
+          },
         });
         if (!data?.order_id) throw new Error("Failed to generate QR.");
 
@@ -510,6 +522,8 @@ export default function SpecificPujaPage() {
                             )}
 
                             {/* Desktop: scan QR (hidden on phones, can't scan own screen) */}
+                            {fampayOrder.qr_url && (
+                            <>
                             <div className="hidden md:inline-block bg-white p-2 rounded-xl border shadow-sm">
                               <img
                                 src={fampayOrder.qr_url}
@@ -520,6 +534,14 @@ export default function SpecificPujaPage() {
                             <p className="hidden md:block text-xs text-inkSoft">
                               Scan with any UPI app
                             </p>
+                            </>
+                            )}
+                            {!fampayOrder.upi_intent && !fampayOrder.qr_url && fampayOrder.checkout_url && (
+                              <a href={fampayOrder.checkout_url} target="_blank" rel="noreferrer" className="w-full flex items-center justify-center gap-2 bg-maroon text-ivory py-3 rounded-lg text-sm font-semibold">
+                                Pay on the secure payment page
+                              </a>
+                            )}
+                            <p className="text-[11px] text-inkSoft">Pay exactly ₹{Number(fampayOrder.amount).toFixed(2)}. The few extra paise identify your payment.</p>
 
                             <div className="flex items-center justify-center gap-1 text-xs text-inkSoft">
                               <Loader2 size={14} className="animate-spin" />{" "}
